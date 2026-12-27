@@ -4,6 +4,7 @@ import {
   listPublicPostCardsBySlugs,
   listSeriesBySlugs,
   listSeriesOfPost,
+  listSeriesPosts,
   listSeriesPostsBySeriesIds,
   listTagsOfPost,
 } from "@/lib/db/queries";
@@ -15,7 +16,9 @@ import {
   hydratePostEmbedParts,
   splitPostEmbedParts,
 } from "@/lib/post-embeds";
+import { computeSeriesNeighbors } from "@/lib/series-nav";
 import { PostView } from "./post-view";
+import type { SeriesNavData } from "./series-nav";
 
 export async function PostArticle({ post }: { post: typeof posts.$inferSelect }) {
   const [html, seriesList, tagList, config] = await Promise.all([
@@ -56,6 +59,16 @@ export async function PostArticle({ post }: { post: typeof posts.$inferSelect })
     })),
   });
 
+  // 글이 속한 시리즈마다 이전/다음 글 계산 (비공개 글이라 시리즈 목록에 없으면 생략)
+  const seriesNavs = (
+    await Promise.all(
+      seriesList.map(async (s) => {
+        const neighbors = computeSeriesNeighbors(await listSeriesPosts(s.seriesId, false), post.id);
+        return neighbors ? { seriesId: s.seriesId, name: s.name, slug: s.slug, ...neighbors } : null;
+      }),
+    )
+  ).filter((nav): nav is SeriesNavData => nav !== null);
+
   // 자동 발췌가 아니라 명시적으로 입력한 요약만 노출 (설정으로 on/off)
   const summary =
     config.showSummaryOnPost && post.summary?.trim() ? post.summary.trim() : null;
@@ -74,6 +87,7 @@ export async function PostArticle({ post }: { post: typeof posts.$inferSelect })
           name: s.name,
           isCompleted: s.isCompleted,
         }))}
+        seriesNavs={seriesNavs}
         summary={summary}
         tags={tagList}
         giscus={config.giscus}
