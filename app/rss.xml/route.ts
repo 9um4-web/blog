@@ -9,8 +9,10 @@ function escapeXml(s: string): string {
 }
 
 /** RSS 피드. SpecialPage 배정 포스트는 listPublicPosts에서 이미 제외됨 (스펙 8장) */
-export async function GET(request: Request) {
-  const origin = new URL(request.url).origin;
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  const origin = process.env.SITE_URL ?? "https://blog.9um4.com";
   const [posts, siteName] = await Promise.all([listPublicPosts(), getSiteName()]);
 
   const items = posts
