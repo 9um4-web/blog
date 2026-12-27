@@ -2,17 +2,24 @@
 
 import { ChevronDown, ChevronRight } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Comments } from "@/components/comments";
 import type { HeadingNode } from "@/lib/domain/markdown";
 import type { GiscusConfig } from "@/lib/db/queries";
 import type { HydratedPostBodyPart } from "@/lib/post-embeds";
+import { attachCodeCopy } from "./code-copy";
 import { attachEmbedAutosize } from "./embed-autosize";
 import { attachFootnotePreview } from "./footnote-preview";
-import { PostCardContent } from "./post-card-content";
 import { renderVisibleMermaid } from "./mermaid-lazy";
-import { SeriesAccordionCard } from "./series-card-parts";
+import { BodyParts } from "./post-body";
+import { SeriesNav, type SeriesNavData } from "./series-nav";
 import { Toc } from "./toc";
+
+/**
+ * 섹션 접힘 상태는 DOM 속성(data-collapsed)에만 있다. 태그 접기 같은 다른 상태가 바뀔 때
+ * 본문 HTML이 다시 주입되면 접힘이 초기화되므로, props가 같으면 본문 렌더를 건너뛴다.
+ */
+const StableBodyParts = memo(BodyParts);
 
 interface PostViewProps {
   bodyParts: HydratedPostBodyPart[];
@@ -21,6 +28,8 @@ interface PostViewProps {
   updatedLabel: string;
   updatedIso: string;
   series: { seriesId: number; name: string; slug: string; isCompleted: boolean }[];
+  /** 글 하단 시리즈 이동 박스 데이터 (속한 시리즈마다 하나) */
+  seriesNavs: SeriesNavData[];
   /** 서버에서 설정/존재 여부로 이미 걸러진 값. null이면 표시 안 함 */
   summary: string | null;
   tags: { id: number; name: string; slug: string }[];
@@ -45,6 +54,7 @@ export function PostView({
   updatedLabel,
   updatedIso,
   series,
+  seriesNavs,
   summary,
   tags,
   giscus,
@@ -74,6 +84,12 @@ export function PostView({
   useEffect(() => {
     if (!bodyRef.current) return;
     return attachEmbedAutosize(bodyRef.current);
+  }, [bodyParts]);
+
+  // 코드 블록 복사 버튼. 편집기 미리보기는 DOM 위치로 원본 줄을 찾으므로 공개 뷰에만 붙인다
+  useEffect(() => {
+    if (!bodyRef.current) return;
+    return attachCodeCopy(bodyRef.current);
   }, [bodyParts]);
 
   // 본문 헤딩 클릭 → 해당 섹션 접기/펼치기 (트리 구조 기준, 스펙 4.1)
@@ -162,42 +178,7 @@ export function PostView({
           // prose 기본 65ch 폭 제한을 풀어 가용 영역을 전부 사용
           className="post-body prose prose-neutral dark:prose-invert max-w-none"
         >
-          {bodyParts.map((part, index) => {
-            if (part.kind === "html") {
-              return <div key={`html-${index}`} dangerouslySetInnerHTML={{ __html: part.html }} />;
-            }
-            if (part.kind === "error") {
-              return (
-                <p key={`error-${index}`} className="md-embed-error">
-                  {part.message}
-                </p>
-              );
-            }
-            if (part.kind === "post-card") {
-              return (
-                <div key={`post-${index}`} className="md-embed-card not-prose">
-                  <Link
-                    href={`/${part.card.slug}`}
-                    className="group block rounded-lg border p-4 no-underline transition-colors hover:bg-accent/50"
-                  >
-                    <PostCardContent title={part.card.title} summary={part.card.summary} />
-                  </Link>
-                </div>
-              );
-            }
-            return (
-              <div key={`series-${index}`} className="md-embed-card not-prose">
-                <SeriesAccordionCard
-                  id={part.series.id}
-                  slug={part.series.slug}
-                  name={part.series.name}
-                  isCompleted={part.series.isCompleted}
-                  description={part.series.description}
-                  posts={part.series.posts}
-                />
-              </div>
-            );
-          })}
+          <StableBodyParts parts={bodyParts} />
         </div>
 
         {tags.length > 0 && (
@@ -229,6 +210,10 @@ export function PostView({
             )}
           </section>
         )}
+
+        {seriesNavs.map((nav) => (
+          <SeriesNav key={nav.seriesId} nav={nav} />
+        ))}
 
         {giscus && (
           <section className="mt-12 border-t pt-8">
